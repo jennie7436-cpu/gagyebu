@@ -115,24 +115,24 @@ async function boot(){
   if(!session){ return showLogin(); }
   S.user = session.user; await loadAll(); render();
 }
-function showLogin(msg){
+function showLogin(msg,keepEm){
   $('#app').innerHTML = `<div class="login"><h1 style="margin:0 0 4px">💰 내 가계부</h1>
   <p class="muted">이 기기에서 처음 한 번만 로그인하면, 그 뒤로는 자동으로 열립니다.</p>
-  <label>이메일</label><input id="em" type="email" autocomplete="username">
+  <label>이메일</label><input id="em" type="email" autocomplete="username" value="${esc(keepEm||'')}">
   <label>비밀번호</label><input id="pw" type="password" autocomplete="current-password">
   ${msg?`<div class="warn">${esc(msg)}</div>`:''}
   <div class="row" style="margin-top:14px"><button class="grow" id="bLogin">로그인</button></div>
   <p class="muted" style="margin-top:16px">처음 쓰는 경우에만: <a href="#" id="bSign">계정 만들기</a></p></div>`;
   $('#bLogin').onclick = async()=>{
-    if(!$('#em').value.trim()||!$('#pw').value) return showLogin('이메일과 비밀번호를 먼저 적어 주세요.');
+    if(!$('#em').value.trim()||!$('#pw').value) return showLogin('이메일과 비밀번호를 먼저 적어 주세요.',$('#em').value);
     const {error} = await sb.auth.signInWithPassword({email:$('#em').value.trim(),password:$('#pw').value});
-    if(error) return showLogin('로그인이 안 됐어요: '+error.message);
+    if(error) return showLogin(/Invalid login/i.test(error.message)?'이메일이나 비밀번호가 맞지 않거나, 아직 계정이 없어요. 처음이면 아래 "계정 만들기"를 눌러 주세요.':'로그인이 안 됐어요: '+error.message,$('#em').value);
     boot();
   };
   $('#bSign').onclick = async e=>{ e.preventDefault();
     if(!$('#em').value.trim()||$('#pw').value.length<6) return showLogin('이메일과 비밀번호(6자 이상)를 먼저 적은 다음 "계정 만들기"를 눌러 주세요.');
     const {error} = await sb.auth.signUp({email:$('#em').value.trim(),password:$('#pw').value});
-    if(error) return showLogin('계정을 만들 수 없어요: '+error.message);
+    if(error) return showLogin('계정을 만들 수 없어요: '+error.message,$('#em').value);
     boot();
   };
 }
