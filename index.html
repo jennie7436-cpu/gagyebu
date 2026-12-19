@@ -110,10 +110,25 @@ const S = {user:null, tx:[], acc:[], cat:[], tab:'home', ym:todayStr().slice(0,7
 let toastT; function toast(m){const t=$('#toast');t.textContent=m;t.style.display='block';clearTimeout(toastT);toastT=setTimeout(()=>t.style.display='none',2200)}
 
 /* ===== 로그인 (기기마다 처음 한 번만, 이후 자동) ===== */
+/* ===== 반복(고정) 입력: 앱을 열 때 날짜가 지난 것을 자동으로 넣음 ===== */
+async function applyRecurring(){
+  try{
+    const r=await sb.from('gb_recurring').select('*').eq('active',true); if(r.error||!r.data||!r.data.length) return;
+    const pad=n=>String(n).padStart(2,'0'), iso=d=>d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate());
+    const today=iso(new Date()), rows=[];
+    for(const x of r.data){
+      const sd=new Date(x.start_date+'T00:00:00'); let dates=[];
+      if(x.freq==='weekly'){ for(let d=new Date(sd); iso(d)<=today; d.setDate(d.getDate()+7)) dates.push(iso(d)); }
+      else{ for(let y=sd.getFullYear(),m=sd.getMonth();;m++){ if(m>11){m=0;y++} const last=new Date(y,m+1,0).getDate(); const ds=y+'-'+pad(m+1)+'-'+pad(Math.min(x.day,last)); if(ds>today) break; if(ds>=x.start_date) dates.push(ds); } }
+      for(const d of dates) rows.push({user_id:S.user.id,date:d,kind:x.kind,amount:x.amount,account:x.account,to_account:'',category:x.category,sub:x.sub,memo:x.memo,source:'반복',ext_key:'rec:'+x.id+':'+d});
+    }
+    if(rows.length) await sb.from('gb_tx').upsert(rows,{onConflict:'user_id,ext_key',ignoreDuplicates:true});
+  }catch(e){}
+}
 async function boot(){
   const {data:{session}} = await sb.auth.getSession();
   if(!session){ return showLogin(); }
-  S.user = session.user; await loadAll(); render();
+  S.user = session.user; await applyRecurring(); await loadAll(); render();
 }
 function showLogin(msg,keepEm){
   $('#app').innerHTML = `<div class="login"><h1 style="margin:0 0 4px">💰 내 가계부</h1>
