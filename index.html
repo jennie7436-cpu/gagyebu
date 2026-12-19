@@ -106,7 +106,7 @@ const pad = n => String(n).padStart(2,'0');
 const ymd = d => d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate());
 const todayStr = () => ymd(new Date());
 const DOW = ['일','월','화','수','목','금','토'];
-const S = {user:null, tx:[], acc:[], cat:[], tab:'home', ym:todayStr().slice(0,7), selDay:null, q:'', statKind:'지출', ready:false};
+const S = {user:null, tx:[], acc:[], cat:[], tab:'home', ym:todayStr().slice(0,7), selDay:null, q:'', statKind:'지출', area:'전체', ready:false};
 let toastT; function toast(m){const t=$('#toast');t.textContent=m;t.style.display='block';clearTimeout(toastT);toastT=setTimeout(()=>t.style.display='none',2200)}
 
 /* ===== 로그인 (기기마다 처음 한 번만, 이후 자동) ===== */
@@ -219,15 +219,17 @@ function vCal(){
 }
 const short = n => n>=10000? (n/10000).toFixed(n%10000?1:0).replace(/\.0$/,'')+'만' : won(n);
 function vStat(){
-  const kind=S.statKind; const list=monthTx(S.ym).filter(t=>t.kind===kind); const total=list.reduce((s,t)=>s+Number(t.amount),0);
+  const kind=S.statKind; const areaOf=c=>{const x=S.cat.find(y=>y.kind===kind&&y.name===c&&y.area);return x?x.area:'개인'}; const inArea=t=>S.area==='전체'||areaOf(t.category)===S.area; const areas=['전체',...new Set(S.cat.filter(c=>c.kind===kind&&c.area).map(c=>c.area))];
+  const list=monthTx(S.ym).filter(t=>t.kind===kind&&inArea(t)); const total=list.reduce((s,t)=>s+Number(t.amount),0);
   const g={}; list.forEach(t=>{const k=t.category||'미분류'; g[k]=(g[k]||0)+Number(t.amount)});
   const rows=Object.entries(g).sort((a,b)=>b[1]-a[1]); const mx=rows.length?rows[0][1]:1;
   // 6개월 추이
   const months=[]; const [y,m]=S.ym.split('-').map(Number); for(let i=5;i>=0;i--){const x=new Date(y,m-1-i,1); months.push(x.getFullYear()+'-'+pad(x.getMonth()+1));}
-  const vals=months.map(k=>S.tx.filter(t=>t.date.startsWith(k)&&t.kind===kind).reduce((s,t)=>s+Number(t.amount),0)); const vm=Math.max(...vals,1);
+  const vals=months.map(k=>S.tx.filter(t=>t.date.startsWith(k)&&t.kind===kind&&inArea(t)).reduce((s,t)=>s+Number(t.amount),0)); const vm=Math.max(...vals,1);
   const col = kind==='지출'?'var(--exp)':'var(--inc)';
   return `${mbar()}<div class="seg" style="margin-bottom:10px"><button class="${kind==='지출'?'on e':''}" onclick="S.statKind='지출';render()">지출</button><button class="${kind==='수입'?'on i':''}" onclick="S.statKind='수입';render()">수입</button></div>
-  <div class="card"><h2>${kind} 합계 ${won(total)}원</h2>
+  <div class="chips" style="margin-bottom:10px">${areas.map(a=>`<button class="chip ${S.area===a?'on':''}" onclick="S.area='${a}';render()">${a}</button>`).join('')}</div>
+  <div class="card"><h2>${kind}${S.area==='전체'?'':' · '+S.area} 합계 ${won(total)}원</h2>
   ${rows.length?rows.map(([n,v])=>`<div class="bar" onclick="drill('${esc(n).replace(/'/g,"\\'")}')"><span class="n">${esc(n)}</span><span class="t"><i style="width:${v/mx*100}%;background:${col}"></i></span><span class="v">${won(v)} <small class="muted">${(v/total*100).toFixed(0)}%</small></span></div>`).join(''):'<p class="muted">기록이 없어요.</p>'}</div>
   <div class="card"><h2>최근 6개월 ${kind}</h2><div class="trend">${vals.map((v,i)=>`<div><span style="font-size:10px">${short(v)}</span><i style="height:${v/vm*100}px;background:${col}"></i>${+months[i].slice(5)}월</div>`).join('')}</div></div>`;
 }
@@ -333,7 +335,7 @@ function toDate(v){
 }
 function num(v){ if(typeof v==='number') return v; const s=String(v||'').replace(/[^0-9.\-]/g,''); return s?Number(s):0; }
 async function readExcel(file){
-  if(!file) return; const buf=await file.arrayBuffer(); const wb=XLSX.read(buf,{type:'array',cellDates:true});
+  if(!file) return; const buf=await file.arrayBuffer(); const wb=XLSX.read(buf,{type:'array',cellDates:false});
   let rows=[]; for(const sn of wb.SheetNames){ const r=XLSX.utils.sheet_to_json(wb.Sheets[sn],{defval:'',raw:true}); if(r.length>rows.length) rows=r; }
   if(!rows.length) return $('#ximp').innerHTML='<div class="warn">내용이 비어 있어요.</div>';
   const heads=Object.keys(rows[0]); const find=(...ks)=>heads.find(h=>ks.some(k=>h.replace(/\s/g,'').toLowerCase().includes(k)));
@@ -347,10 +349,10 @@ async function readExcel(file){
     const base={date,amount:amt,account:String(r[H.acc]||'').trim(),category:String(r[H.cat]||'').trim(),sub:String(H.sub?r[H.sub]:'').trim(),memo:[r[H.memo],r[H.desc]].map(x=>String(x||'').trim()).filter(Boolean).join(' / ')};
     if(/이체.*입금|transfer-?in/i.test(t)) { transIn.push({...base}); return; }
     let kind = /수입|income/i.test(t)?'수입': /이체|transfer/i.test(t)?'이체':'지출';
-    out.push({...base,kind,to_account:'',i});
+    out.push({...base,kind,to_account:(kind==='이체'&&!/입금|in/i.test(t))?base.category:'',i});
   });
   // 이체 짝 맞추기
-  out.filter(x=>x.kind==='이체').forEach(x=>{ const k=transIn.findIndex(y=>y.date===x.date&&y.amount===x.amount); if(k>=0){ x.to_account=transIn[k].account; transIn.splice(k,1);} x.category=''; x.sub=''; });
+  out.filter(x=>x.kind==='이체').forEach(x=>{ const k=transIn.findIndex(y=>y.date===x.date&&y.amount===x.amount); if(k>=0){ if(!x.to_account) x.to_account=transIn[k].account; transIn.splice(k,1);} x.category=''; x.sub=''; });
   IMP=out;
   const cnt=k=>out.filter(x=>x.kind===k).length; const dates=out.map(x=>x.date).sort();
   $('#ximp').innerHTML=`<div class="warn">읽은 기록 <b>${out.length}건</b> (지출 ${cnt('지출')} · 수입 ${cnt('수입')} · 이체 ${cnt('이체')}) · 기간 ${dates[0]} ~ ${dates[dates.length-1]}<br>찾은 열: ${Object.entries(H).map(([k,v])=>k+'='+(v||'없음')).join(', ')}</div>
@@ -358,6 +360,9 @@ async function readExcel(file){
   <button style="margin-top:10px" onclick="doImport()">이대로 가져오기</button>`;
 }
 async function doImport(){
+  const haveTx={}; S.tx.forEach(t=>{const k=[t.date,t.kind,t.amount,t.account,t.category,t.memo].join('|'); haveTx[k]=(haveTx[k]||0)+1});
+  IMP=IMP.filter(x=>{const k=[x.date,x.kind,x.amount,x.account,x.category,x.memo].join('|'); if(haveTx[k]){haveTx[k]--;return false} return true});
+  if(!IMP.length){ $('#ximp').innerHTML='<div class="warn">새로 넣을 기록이 없어요. 이미 모두 들어 있어요.</div>'; return; }
   const rows=IMP.map((x,i)=>({date:x.date,kind:x.kind,amount:x.amount,account:x.account,to_account:x.to_account,category:x.category,sub:x.sub,memo:x.memo,source:'편한가계부',ext_key:[x.date,x.kind,x.amount,x.account,x.category,x.memo,i].join('|')}));
   // 같은 날 같은 내용이 여러 건이어도 구분되게 순번 부여(파일 순서 기준)
   for(let i=0;i<rows.length;i+=400){ const r=await sb.from('gb_tx').upsert(rows.slice(i,i+400),{onConflict:'user_id,ext_key',ignoreDuplicates:true}); if(r.error) return toast('가져오기 실패: '+r.error.message); $('#ximp').innerHTML='<div class="warn">가져오는 중… '+Math.min(i+400,rows.length)+'/'+rows.length+'</div>'; }
