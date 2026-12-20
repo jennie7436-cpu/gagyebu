@@ -125,6 +125,13 @@ async function applyRecurring(){
     if(rows.length) await sb.from('gb_tx').upsert(rows,{onConflict:'user_id,ext_key',ignoreDuplicates:true});
   }catch(e){}
 }
+/* 앱으로 다시 돌아오면(아이패드 등) 최신 내용으로 새로고침 */
+let lastSync=Date.now();
+async function syncNow(){ if(!S.user||$('#sheet').style.display==='block') return; lastSync=Date.now(); try{ await applyRecurring(); await loadAll(); render(); }catch(e){} }
+document.addEventListener('visibilitychange',()=>{ if(document.visibilityState==='visible'&&Date.now()-lastSync>5000) syncNow(); });
+window.addEventListener('focus',()=>{ if(Date.now()-lastSync>5000) syncNow(); });
+window.addEventListener('pageshow',e=>{ if(e.persisted) syncNow(); });
+setInterval(()=>{ if(document.visibilityState==='visible'&&Date.now()-lastSync>120000) syncNow(); },30000);
 async function boot(){
   const {data:{session}} = await sb.auth.getSession();
   if(!session){ return showLogin(); }
